@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -12,45 +14,96 @@ import (
 	"mini_avito/internal/handler"
 	"mini_avito/internal/repository"
 	"mini_avito/internal/service"
+
+	_ "github.com/lib/pq"
+	"github.com/joho/godotenv"
 )
 
 func main() {
-	// --- Сборка зависимостей (Dependency Injection вручную) ---
-	// Порядок: Repository → Service → Handler
-	repo := repository.NewTestRepository()
-	svc := service.NewTestService(repo)
-	h := handler.NewHandler(svc)
-
-	// --- Создание HTTP-сервера ---
-	srv := &http.Server{
-		Addr:    ":8080",
-		Handler: h.InitRoutes(),
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file")
 	}
 
-	// --- Запуск сервера в отдельной горутине ---
-	// Это позволяет main не блокироваться и ждать сигнала завершения.
+	dbConfig := DatabaseConfig{
+		Host:     getEnv("DB_HOST", "postgres"),
+        Port:     getEnv("DB_PORT", "5432"),
+        User:     getEnv("DB_USER", "postgres"),
+        Password: getEnv("DB_PASSWORD", ""),
+        DBName:   getEnv("DB_NAME", "postgres"),
+	}
+
+	connStr := fmt.Sprintf(
+        "host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
+        dbConfig.Host, dbConfig.Port, dbConfig.User, 
+        dbConfig.Password, dbConfig.DBName,
+    )
+
+	db, err := sql.Open("postgres", connStr)
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(25)
+    db.SetMaxIdleConns(5)
+    db.SetConnMaxLifetime(5 * time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+    defer cancel()
+    
+    if err := db.PingContext(ctx); err != nil {
+        log.Fatalf("❌ Database ping failed: %v", err)
+    }
+
+	testRepo := repository.NewTestRepository()
+	postgresRepo := repository.NewPostgresRepository(db)
+
+	testService := service.NewTestService(testRepo)
+	databaseService := service.NewDataBaseService(postgresRepo)
+
+	testHandler := handler.NewTestHandler(testService)
+	databaseHandler := handler.NewDataBaseHandler(databaseService)
+	mainHandler := handler.NewHandler(testHandler, databaseHandler)
+
+	srv := &http.Server{
+		Addr:    ":8080",
+		Handler: mainHandler.InitRoutes(),
+	}
+
 	go func() {
-		log.Println("Server started on :8080")
+		log.Println("Server started on http://localhost:8080")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server error: %v", err)
 		}
 	}()
 
-	// --- Graceful Shutdown ---
-	// Ждём сигнала SIGINT (Ctrl+C) или SIGTERM (от системы / Docker / k8s).
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit // Блокируемся до получения сигнала
+	<-quit
 
 	log.Println("Shutting down server...")
 
-	// Даём серверу 5 секунд завершить текущие запросы.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctxShutDown, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShutdown()
 
-	if err := srv.Shutdown(ctx); err != nil {
+	if err := srv.Shutdown(ctxShutDown); err != nil {
 		log.Fatalf("Forced shutdown: %v", err)
 	}
 
 	log.Println("Server stopped gracefully.")
+}
+
+type DatabaseConfig struct {
+    Host     string
+    Port     string
+    User     string
+    Password string
+    DBName   string
+}
+
+func getEnv(key, defaultValue string) string {
+    if value := os.Getenv(key); value != "" {
+        return value
+    }
+    return defaultValue
 }

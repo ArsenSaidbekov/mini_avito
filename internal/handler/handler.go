@@ -2,40 +2,25 @@ package handler
 
 import (
 	"net/http"
-
-	"mini_avito/internal/service"
 )
 
-// Handler держит ссылку на сервис через интерфейс.
 type Handler struct {
-	service service.TestService
+	testHandler   *TestHandler
+	databaseHandler *DataBaseHandler
 }
 
-// NewHandler — конструктор. Принимает интерфейс сервиса (dependency injection).
-func NewHandler(svc service.TestService) *Handler {
-	return &Handler{service: svc}
+func NewHandler (testHandler *TestHandler, databaseHandler *DataBaseHandler) *Handler {
+	return &Handler {
+		testHandler: testHandler,
+		databaseHandler: databaseHandler,
+	}
 }
 
-// InitRoutes регистрирует все маршруты и возвращает готовый ServeMux.
 func (h *Handler) InitRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/test", h.test)
+	mux.HandleFunc("/test", h.testHandler.GetTest)
+	mux.HandleFunc("/dbtest", h.databaseHandler.PostDBTest)
+	mux.HandleFunc("/messages", h.databaseHandler.GetAllMessages)
+	
 	return mux
-}
-
-// test — обработчик GET /test.
-func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	result, err := h.service.GetTest()
-	if err != nil {
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(result))
 }
