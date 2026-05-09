@@ -1,0 +1,25 @@
+*.exe
+*.dll
+*.so
+*.dylib
+/bin/
+/build/
+
+
+*.test
+*.out
+coverage.*
+
+
+/vendor/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+.DS_Store
+Thumbs.db
+
+.env
+.env.local
