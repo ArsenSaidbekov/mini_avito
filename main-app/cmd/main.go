@@ -52,7 +52,7 @@ func main() {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Fatalf("❌ Database ping failed: %v", err)
+		log.Fatalf("Database ping failed: %v", err)
 	}
 
 	testRepo := repository.NewTestRepository()
