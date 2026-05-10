@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+
+	"mini_avito/internal/middleware"
 )
 
 type Handler struct {
@@ -9,6 +11,7 @@ type Handler struct {
 	databaseHandler *DataBaseHandler
 	authHandler     *AuthHandler
 	orderHandler    *OrderHandler
+	jwtSecret       string
 }
 
 func NewHandler(
@@ -16,27 +19,29 @@ func NewHandler(
 	databaseHandler *DataBaseHandler,
 	authHandler *AuthHandler,
 	orderHandler *OrderHandler,
+	jwtSecret string,
 ) *Handler {
 	return &Handler{
 		testHandler:     testHandler,
 		databaseHandler: databaseHandler,
 		authHandler:     authHandler,
 		orderHandler:    orderHandler,
+		jwtSecret:       jwtSecret,
 	}
 }
 
 func (h *Handler) InitRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
+
 	mux.HandleFunc("/test", h.testHandler.GetTest)
 	mux.HandleFunc("/dbtest", h.databaseHandler.PostDBTest)
 	mux.HandleFunc("/messages", h.databaseHandler.GetAllMessages)
 	mux.HandleFunc("/register", h.authHandler.Register)
 	mux.HandleFunc("/login", h.authHandler.Login)
 
-	// /orders маршрутизируется по методу:
-	// POST /orders            → создать объявление
-	// GET  /orders?user_id=N  → список объявлений пользователя
-	mux.HandleFunc("/orders", func(w http.ResponseWriter, r *http.Request) {
+	authMW := middleware.AuthMiddleware(h.jwtSecret)
+
+	ordersHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
 			h.orderHandler.CreateOrder(w, r)
@@ -46,6 +51,7 @@ func (h *Handler) InitRoutes() *http.ServeMux {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
+	mux.Handle("/orders", authMW(ordersHandler))
 
 	return mux
 }

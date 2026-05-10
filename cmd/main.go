@@ -15,8 +15,8 @@ import (
 	"mini_avito/internal/repository"
 	"mini_avito/internal/service"
 
-	_ "github.com/lib/pq"
 	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
 )
 
 func main() {
@@ -26,17 +26,17 @@ func main() {
 
 	dbConfig := DatabaseConfig{
 		Host:     getEnv("DB_HOST", "postgres"),
-        Port:     getEnv("DB_PORT", "5432"),
-        User:     getEnv("DB_USER", "postgres"),
-        Password: getEnv("DB_PASSWORD", ""),
-        DBName:   getEnv("DB_NAME", "postgres"),
+		Port:     getEnv("DB_PORT", "5432"),
+		User:     getEnv("DB_USER", "postgres"),
+		Password: getEnv("DB_PASSWORD", ""),
+		DBName:   getEnv("DB_NAME", "postgres"),
 	}
 
 	connStr := fmt.Sprintf(
-        "host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
-        dbConfig.Host, dbConfig.Port, dbConfig.User, 
-        dbConfig.Password, dbConfig.DBName,
-    )
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
+		dbConfig.Host, dbConfig.Port, dbConfig.User,
+		dbConfig.Password, dbConfig.DBName,
+	)
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
@@ -45,15 +45,15 @@ func main() {
 	defer db.Close()
 
 	db.SetMaxOpenConns(25)
-    db.SetMaxIdleConns(5)
-    db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(5 * time.Minute)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-    defer cancel()
-    
-    if err := db.PingContext(ctx); err != nil {
-        log.Fatalf("❌ Database ping failed: %v", err)
-    }
+	defer cancel()
+
+	if err := db.PingContext(ctx); err != nil {
+		log.Fatalf("❌ Database ping failed: %v", err)
+	}
 
 	testRepo := repository.NewTestRepository()
 	postgresRepo := repository.NewPostgresRepository(db)
@@ -70,7 +70,7 @@ func main() {
 	databaseHandler := handler.NewDataBaseHandler(databaseService)
 	authHandler := handler.NewAuthHandler(authService)
 	orderHandler := handler.NewOrderHandler(orderService)
-	mainHandler := handler.NewHandler(testHandler, databaseHandler, authHandler, orderHandler)
+	mainHandler := handler.NewHandler(testHandler, databaseHandler, authHandler, orderHandler, jwtSecret)
 
 	srv := &http.Server{
 		Addr:    ":8080",
@@ -101,16 +101,16 @@ func main() {
 }
 
 type DatabaseConfig struct {
-    Host     string
-    Port     string
-    User     string
-    Password string
-    DBName   string
+	Host     string
+	Port     string
+	User     string
+	Password string
+	DBName   string
 }
 
 func getEnv(key, defaultValue string) string {
-    if value := os.Getenv(key); value != "" {
-        return value
-    }
-    return defaultValue
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
 }

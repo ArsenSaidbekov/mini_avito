@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
+	"mini_avito/internal/middleware"
 	"mini_avito/internal/repository"
 	"mini_avito/internal/service"
 )
 
-// OrderServiceInterface — что handler ожидает от сервиса заказов.
 type OrderServiceInterface interface {
 	CreateOrder(ctx context.Context, userID int, title, description string) (int, error)
 	GetOrdersByUserID(ctx context.Context, userID int) ([]repository.Order, error)
@@ -26,7 +25,6 @@ func NewOrderHandler(svc OrderServiceInterface) *OrderHandler {
 	return &OrderHandler{service: svc}
 }
 
-// orderResponse — DTO ответа, чтобы не отдавать наружу тип из repository напрямую.
 type orderResponse struct {
 	ID          int       `json:"id"`
 	UserID      int       `json:"user_id"`
@@ -48,18 +46,20 @@ func toResponse(o repository.Order) orderResponse {
 }
 
 // CreateOrder обрабатывает POST /orders.
-// Принимает {"user_id","title","description"}, создаёт объявление, возвращает {"id":...}.
-//
-// Замечание: в ЛР5 user_id будет извлекаться из JWT через middleware,
-// а пока — приходит явно в теле запроса.
+
 func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	var req struct {
-		UserID      int    `json:"user_id"`
 		Title       string `json:"title"`
 		Description string `json:"description"`
 	}
@@ -68,7 +68,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.service.CreateOrder(r.Context(), req.UserID, req.Title, req.Description)
+	id, err := h.service.CreateOrder(r.Context(), userID, req.Title, req.Description)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidUserID),
@@ -91,24 +91,17 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetOrders обрабатывает GET /orders?user_id=N.
-// Возвращает все объявления пользователя со статусами.
-//
-// Замечание: в ЛР5 user_id будет приходить из JWT.
+// GetOrders обрабатывает GET /orders.
+// user_id берётся из context - каждый пользователь видит только свои заказы.
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	userIDStr := r.URL.Query().Get("user_id")
-	if userIDStr == "" {
-		http.Error(w, "user_id query parameter is required", http.StatusBadRequest)
-		return
-	}
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "user_id must be an integer", http.StatusBadRequest)
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
