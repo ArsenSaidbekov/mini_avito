@@ -11,13 +11,46 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
       JWT_SECRET: ${JWT_SECRET}
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_TOPIC: user-events
     env_file:
-      - .env
+      - ./main-app/.env
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_started
     restart: unless-stopped
 
+  notification-service:
+    build: ./notification-service
+    ports:
+      - "8081:8081"
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_TOPIC: user-events
+      KAFKA_GROUP_ID: notification-service
+      HTTP_PORT: 8081
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      EMAIL_FROM: no-reply@example.com
+    env_file:
+      - ./notification-service/.env
+    depends_on:
+      kafka:
+        condition: service_started
+      mailhog:
+        condition: service_started
+    restart: unless-stopped
+
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
 
   postgres:
     image: postgres:15-alpine
@@ -29,7 +62,7 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - ./migrations:/docker-entrypoint-initdb.d
+      - ./main-app/migrations:/docker-entrypoint-initdb.d
       - postgres_data:/var/lib/postgresql/data
     env_file:
       - .env
@@ -38,5 +71,33 @@ services:
       interval: 2s
       timeout: 3s
       retries: 10
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_SYNC_LIMIT: 2
+      ZOOKEEPER_INIT_LIMIT: 5
+    ports:
+      - "2181:2181"
+    restart: unless-stopped
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    restart: unless-stopped
+
 volumes:
   postgres_data:

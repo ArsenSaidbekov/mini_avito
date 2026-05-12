@@ -8,16 +8,27 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"mini_avito/internal/handler"
+	"mini_avito/internal/kafka"
+	// "mini_avito/internal/middleware"
 	"mini_avito/internal/repository"
 	"mini_avito/internal/service"
 
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 )
+
+type DatabaseConfig struct {
+	Host     string
+	Port     string
+	User     string
+	Password string
+	DBName   string
+}
 
 func main() {
 	if err := godotenv.Load(); err != nil {
@@ -52,9 +63,19 @@ func main() {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Fatalf("Database ping failed: %v", err)
+		log.Fatalf("❌ Database ping failed: %v", err)
 	}
 
+	// Инициализируем Kafka producer
+	kafkaBrokers := strings.Split(getEnv("KAFKA_BROKERS", "localhost:9092"), ",")
+	kafkaTopic := getEnv("KAFKA_TOPIC", "user-events")
+
+	kafkaProducer, err := kafka.NewProducer(kafkaBrokers, kafkaTopic)
+	if err != nil {
+		log.Fatalf("Failed to create Kafka producer: %v", err)
+	}
+
+	// Инициализируем репозитории и сервисы
 	testRepo := repository.NewTestRepository()
 	postgresRepo := repository.NewPostgresRepository(db)
 
@@ -63,9 +84,10 @@ func main() {
 
 	testService := service.NewTestService(testRepo)
 	databaseService := service.NewDataBaseService(postgresRepo)
-	authService := service.NewAuthService(postgresRepo, jwtSecret, jwtTTL)
+	authService := service.NewAuthService(postgresRepo, jwtSecret, jwtTTL, kafkaProducer)
 	orderService := service.NewOrderService(postgresRepo)
 
+	// Инициализируем хендлеры
 	testHandler := handler.NewTestHandler(testService)
 	databaseHandler := handler.NewDataBaseHandler(databaseService)
 	authHandler := handler.NewAuthHandler(authService)
@@ -98,14 +120,6 @@ func main() {
 	}
 
 	log.Println("Server stopped gracefully.")
-}
-
-type DatabaseConfig struct {
-	Host     string
-	Port     string
-	User     string
-	Password string
-	DBName   string
 }
 
 func getEnv(key, defaultValue string) string {
