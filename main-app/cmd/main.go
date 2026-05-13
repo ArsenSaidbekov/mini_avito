@@ -14,7 +14,7 @@ import (
 
 	"mini_avito/internal/handler"
 	"mini_avito/internal/kafka"
-	// "mini_avito/internal/middleware"
+	"mini_avito/internal/middleware"
 	"mini_avito/internal/repository"
 	"mini_avito/internal/service"
 
@@ -96,7 +96,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:    ":8080",
-		Handler: mainHandler.InitRoutes(),
+		Handler: middleware.MetricsMiddleware(mainHandler.InitRoutes()),
 	}
 
 	go func() {

@@ -14,10 +14,12 @@ import (
 
     "notification_service/internal/handler"
     "notification_service/internal/kafka"
+    "notification_service/internal/middleware"
     "notification_service/internal/repository"
     "notification_service/internal/service"
 
     "github.com/joho/godotenv"
+    "github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Config struct {
@@ -64,10 +66,11 @@ func main() {
 
     mux := http.NewServeMux()
     mux.HandleFunc("/notify/registration", notificationHandler.SendRegistrationEmail)
+    mux.Handle("/metrics", promhttp.Handler())
 
     server := &http.Server{
         Addr:         fmt.Sprintf(":%d", cfg.HTTPPort),
-        Handler:      mux,
+        Handler:      middleware.MetricsMiddleware(mux),
         ReadTimeout:  10 * time.Second,
         WriteTimeout: 10 * time.Second,
         IdleTimeout:  30 * time.Second,

@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"mini_avito/internal/middleware"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Handler struct {
@@ -52,6 +54,9 @@ func (h *Handler) InitRoutes() *http.ServeMux {
 		}
 	})
 	mux.Handle("/orders", authMW(ordersHandler))
+
+	// Prometheus metrics endpoint
+	mux.Handle("/metrics", promhttp.Handler())
 
 	return mux
 }
