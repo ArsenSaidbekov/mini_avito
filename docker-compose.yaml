@@ -20,6 +20,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+    networks:
+      - app-network
     restart: unless-stopped
 
   notification-service:
@@ -43,6 +45,8 @@ services:
         condition: service_started
       mailhog:
         condition: service_started
+    networks:
+      - app-network
     restart: unless-stopped
 
   mailhog:
@@ -50,11 +54,13 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+    networks:
+      - app-network
     restart: unless-stopped
 
   postgres:
     image: postgres:15-alpine
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_USER: ${DB_USER}
@@ -71,6 +77,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 10
+    networks:
+      - app-network
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -80,6 +88,8 @@ services:
       ZOOKEEPER_INIT_LIMIT: 5
     ports:
       - "2181:2181"
+    networks:
+      - app-network
     restart: unless-stopped
 
   kafka:
@@ -97,10 +107,12 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - app-network
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus:latest
     container_name: prometheus
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
@@ -112,6 +124,9 @@ services:
       - "9090:9090"
     networks:
       - app-network
+    depends_on:
+      - server
+      - notification-service
   
   grafana:
     image: grafana/grafana:latest
