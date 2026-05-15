@@ -24,6 +24,19 @@ services:
       - app-network
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mini_avito-frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - server
+    networks:
+      - app-network
+    restart: unless-stopped
+
   notification-service:
     build: ./notification-service
     ports:

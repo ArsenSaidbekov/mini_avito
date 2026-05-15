@@ -30,6 +30,21 @@ type Order struct {
 	CreatedAt   time.Time
 }
 
+// Author — минимальная инфа об авторе объявления для ленты.
+type Author struct {
+	ID        int
+	FirstName string
+	LastName  string
+	Email     string
+}
+
+// OrderWithAuthor — объявление вместе с информацией об авторе.
+// Используется в /feed.
+type OrderWithAuthor struct {
+	Order
+	Author Author
+}
+
 // ErrOrderUserNotFound — пользователь, на которого создаётся заказ, не существует.
 var ErrOrderUserNotFound = errors.New("order's user not found")
 
@@ -37,7 +52,6 @@ var ErrOrderUserNotFound = errors.New("order's user not found")
 var ErrOrderNotFound = errors.New("order not found")
 
 // CreateOrder сохраняет новое объявление и возвращает его id.
-// Если user_id не существует — возвращает ErrOrderUserNotFound (FK violation, код 23503).
 func (r *PostgresRepository) CreateOrder(ctx context.Context, userID int, title, description string) (int, error) {
 	query := `
 		INSERT INTO orders (user_id, title, description, status)
@@ -57,8 +71,7 @@ func (r *PostgresRepository) CreateOrder(ctx context.Context, userID int, title,
 	return id, nil
 }
 
-// GetOrdersByUserID возвращает все объявления пользователя, отсортированные по дате (новые сверху).
-// Если у пользователя нет заказов — возвращает пустой срез без ошибки.
+// GetOrdersByUserID возвращает все объявления пользователя.
 func (r *PostgresRepository) GetOrdersByUserID(ctx context.Context, userID int) ([]Order, error) {
 	query := `
 		SELECT id, user_id, title, description, status, created_at
@@ -89,7 +102,6 @@ func (r *PostgresRepository) GetOrdersByUserID(ctx context.Context, userID int) 
 }
 
 // GetOrderByID возвращает объявление по его ID.
-// Если объявления нет — ErrOrderNotFound.
 func (r *PostgresRepository) GetOrderByID(ctx context.Context, orderID int) (Order, error) {
 	query := `
 		SELECT id, user_id, title, description, status, created_at
@@ -112,8 +124,6 @@ func (r *PostgresRepository) GetOrderByID(ctx context.Context, orderID int) (Ord
 }
 
 // UpdateOrderStatus обновляет статус объявления, принадлежащего конкретному пользователю.
-// Условие `WHERE id = $2 AND user_id = $3` гарантирует, что чужое объявление поменять нельзя.
-// Если строка не найдена (нет такого id или владелец другой) — возвращает ErrOrderNotFound.
 func (r *PostgresRepository) UpdateOrderStatus(ctx context.Context, orderID, userID int, status string) error {
 	query := `
 		UPDATE orders
@@ -135,6 +145,54 @@ func (r *PostgresRepository) UpdateOrderStatus(ctx context.Context, orderID, use
 	}
 
 	return nil
+}
+
+// GetFeedExcludingUser возвращает активные объявления всех пользователей,
+// КРОМЕ excludeUserID, вместе с информацией об авторе.
+// Сортировка по дате (новые сверху). Пагинация через limit/offset.
+//
+// Используется в GET /feed. Свои объявления не показываются,
+// потому что для них есть отдельная страница /orders.
+func (r *PostgresRepository) GetFeedExcludingUser(
+	ctx context.Context,
+	excludeUserID, limit, offset int,
+) ([]OrderWithAuthor, error) {
+	// JOIN orders с users. Берём только active.
+	// Сортируем по дате создания, новые сверху.
+	query := `
+		SELECT
+			o.id, o.user_id, o.title, o.description, o.status, o.created_at,
+			u.id, u.first_name, u.last_name, u.email
+		FROM orders o
+		INNER JOIN users u ON u.id = o.user_id
+		WHERE o.status = $1
+		  AND o.user_id <> $2
+		ORDER BY o.created_at DESC
+		LIMIT $3 OFFSET $4
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, OrderStatusActive, excludeUserID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query feed: %w", err)
+	}
+	defer rows.Close()
+
+	var result []OrderWithAuthor
+	for rows.Next() {
+		var ow OrderWithAuthor
+		if err := rows.Scan(
+			&ow.ID, &ow.UserID, &ow.Title, &ow.Description, &ow.Status, &ow.CreatedAt,
+			&ow.Author.ID, &ow.Author.FirstName, &ow.Author.LastName, &ow.Author.Email,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan feed row: %w", err)
+		}
+		result = append(result, ow)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows iteration error: %w", err)
+	}
+
+	return result, nil
 }
 
 // isForeignKeyViolation определяет нарушение FOREIGN KEY (код 23503) от lib/pq.

@@ -17,6 +17,13 @@ var (
 	ErrInvalidOrderStatus    = errors.New("status must be one of: active, sold")
 	ErrOrderUserDoesNotExist = errors.New("user does not exist")
 	ErrOrderNotFound         = errors.New("order not found or access denied")
+	ErrInvalidPagination     = errors.New("invalid pagination params")
+)
+
+// Константы пагинации.
+const (
+	DefaultFeedLimit = 20
+	MaxFeedLimit     = 100
 )
 
 // OrderRepositoryInterface — что сервис заказов ожидает от слоя данных.
@@ -25,6 +32,7 @@ type OrderRepositoryInterface interface {
 	GetOrdersByUserID(ctx context.Context, userID int) ([]repository.Order, error)
 	GetOrderByID(ctx context.Context, orderID int) (repository.Order, error)
 	UpdateOrderStatus(ctx context.Context, orderID, userID int, status string) error
+	GetFeedExcludingUser(ctx context.Context, excludeUserID, limit, offset int) ([]repository.OrderWithAuthor, error)
 }
 
 // OrderServiceInterface — что сервис предоставляет наружу.
@@ -33,6 +41,7 @@ type OrderServiceInterface interface {
 	GetOrdersByUserID(ctx context.Context, userID int) ([]repository.Order, error)
 	GetOrderByID(ctx context.Context, userID, orderID int) (repository.Order, error)
 	UpdateOrderStatus(ctx context.Context, userID, orderID int, status string) error
+	GetFeed(ctx context.Context, userID, limit, offset int) ([]repository.OrderWithAuthor, error)
 }
 
 type orderService struct {
@@ -75,8 +84,6 @@ func (s *orderService) GetOrdersByUserID(ctx context.Context, userID int) ([]rep
 }
 
 // GetOrderByID возвращает одно объявление, но только если оно принадлежит userID.
-// Если объявления нет ИЛИ его владелец — другой пользователь, возвращаем ErrOrderNotFound.
-// Это сделано намеренно: не даём атакующему понять, существует ли объявление вообще.
 func (s *orderService) GetOrderByID(ctx context.Context, userID, orderID int) (repository.Order, error) {
 	if userID <= 0 {
 		return repository.Order{}, ErrInvalidUserID
@@ -101,8 +108,6 @@ func (s *orderService) GetOrderByID(ctx context.Context, userID, orderID int) (r
 }
 
 // UpdateOrderStatus меняет статус объявления.
-// Доступно ТОЛЬКО владельцу — это обеспечивается через `WHERE user_id = $`
-// в SQL-запросе репозитория. Если в БД нет такой пары (id, user_id) — вернёт ErrOrderNotFound.
 func (s *orderService) UpdateOrderStatus(ctx context.Context, userID, orderID int, status string) error {
 	if userID <= 0 {
 		return ErrInvalidUserID
@@ -122,4 +127,27 @@ func (s *orderService) UpdateOrderStatus(ctx context.Context, userID, orderID in
 		return fmt.Errorf("failed to update order status: %w", err)
 	}
 	return nil
+}
+
+// GetFeed возвращает ленту активных объявлений всех пользователей, кроме текущего.
+// Валидирует и нормализует limit/offset:
+//   - limit <= 0 → DefaultFeedLimit (20)
+//   - limit > MaxFeedLimit → MaxFeedLimit (100)
+//   - offset < 0 → 0
+func (s *orderService) GetFeed(ctx context.Context, userID, limit, offset int) ([]repository.OrderWithAuthor, error) {
+	if userID <= 0 {
+		return nil, ErrInvalidUserID
+	}
+
+	if limit <= 0 {
+		limit = DefaultFeedLimit
+	}
+	if limit > MaxFeedLimit {
+		limit = MaxFeedLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	return s.repo.GetFeedExcludingUser(ctx, userID, limit, offset)
 }

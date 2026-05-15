@@ -57,7 +57,12 @@ func (h *Handler) InitRoutes() *http.ServeMux {
 	})
 	mux.Handle("/orders", authMW(ordersHandler))
 
+	// /orders/{id}          GET    — получить объявление по id
+	// /orders/{id}/status   PATCH  — изменить статус
 	mux.Handle("/orders/", authMW(http.HandlerFunc(h.orderHandler.HandleOrderItem)))
+
+	// GET /feed?limit=20&offset=0 — лента активных объявлений всех других пользователей
+	mux.Handle("/feed", authMW(http.HandlerFunc(h.orderHandler.GetFeed)))
 
 	// Prometheus metrics endpoint
 	mux.Handle("/metrics", promhttp.Handler())

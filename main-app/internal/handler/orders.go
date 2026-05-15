@@ -19,6 +19,7 @@ type OrderServiceInterface interface {
 	GetOrdersByUserID(ctx context.Context, userID int) ([]repository.Order, error)
 	GetOrderByID(ctx context.Context, userID, orderID int) (repository.Order, error)
 	UpdateOrderStatus(ctx context.Context, userID, orderID int, status string) error
+	GetFeed(ctx context.Context, userID, limit, offset int) ([]repository.OrderWithAuthor, error)
 }
 
 type OrderHandler struct {
@@ -46,6 +47,42 @@ func toResponse(o repository.Order) orderResponse {
 		Description: o.Description,
 		Status:      o.Status,
 		CreatedAt:   o.CreatedAt,
+	}
+}
+
+// authorResponse — публичная инфа об авторе объявления для ленты.
+type authorResponse struct {
+	ID        int    `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Email     string `json:"email"`
+}
+
+// feedItemResponse — объявление + автор для ленты /feed.
+type feedItemResponse struct {
+	ID          int            `json:"id"`
+	UserID      int            `json:"user_id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Status      string         `json:"status"`
+	CreatedAt   time.Time      `json:"created_at"`
+	Author      authorResponse `json:"author"`
+}
+
+func toFeedResponse(o repository.OrderWithAuthor) feedItemResponse {
+	return feedItemResponse{
+		ID:          o.ID,
+		UserID:      o.UserID,
+		Title:       o.Title,
+		Description: o.Description,
+		Status:      o.Status,
+		CreatedAt:   o.CreatedAt,
+		Author: authorResponse{
+			ID:        o.Author.ID,
+			FirstName: o.Author.FirstName,
+			LastName:  o.Author.LastName,
+			Email:     o.Author.Email,
+		},
 	}
 }
 
@@ -95,7 +132,6 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetOrders обрабатывает GET /orders.
-// user_id берётся из context - каждый пользователь видит только свои заказы.
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -131,9 +167,50 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GetFeed обрабатывает GET /feed?limit=20&offset=0.
+// Возвращает активные объявления всех пользователей, кроме самого запрашивающего.
+func (h *OrderHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// Парсим query-параметры. Невалидные значения превращаются в 0
+	// и потом нормализуются в сервисе до дефолтов.
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+
+	items, err := h.service.GetFeed(r.Context(), userID, limit, offset)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidUserID) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	resp := make([]feedItemResponse, 0, len(items))
+	for _, o := range items {
+		resp = append(resp, toFeedResponse(o))
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"feed":  resp,
+		"count": len(resp),
+	})
+}
+
+// HandleOrderItem обрабатывает запросы по пути /orders/{id} и /orders/{id}/status.
 func (h *OrderHandler) HandleOrderItem(w http.ResponseWriter, r *http.Request) {
-	// Путь будет вида "/orders/123" или "/orders/123/status".
-	// Отрезаем префикс "/orders/" и смотрим что осталось.
 	path := strings.TrimPrefix(r.URL.Path, "/orders/")
 	parts := strings.Split(path, "/")
 
@@ -150,17 +227,14 @@ func (h *OrderHandler) HandleOrderItem(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case len(parts) == 1 && r.Method == http.MethodGet:
-		// GET /orders/{id}
 		h.getOrderByID(w, r, orderID)
 	case len(parts) == 2 && parts[1] == "status" && r.Method == http.MethodPatch:
-		// PATCH /orders/{id}/status
 		h.updateOrderStatus(w, r, orderID)
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
 
-// getOrderByID — GET /orders/{id}. Доступ только владельцу.
 func (h *OrderHandler) getOrderByID(w http.ResponseWriter, r *http.Request, orderID int) {
 	userID, ok := middleware.UserIDFromContext(r.Context())
 	if !ok {
@@ -186,7 +260,6 @@ func (h *OrderHandler) getOrderByID(w http.ResponseWriter, r *http.Request, orde
 	json.NewEncoder(w).Encode(toResponse(order))
 }
 
-// updateOrderStatus — PATCH /orders/{id}/status. Тело: {"status": "sold"}.
 func (h *OrderHandler) updateOrderStatus(w http.ResponseWriter, r *http.Request, orderID int) {
 	userID, ok := middleware.UserIDFromContext(r.Context())
 	if !ok {
