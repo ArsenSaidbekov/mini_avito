@@ -43,6 +43,8 @@ func (h *Handler) InitRoutes() *http.ServeMux {
 
 	authMW := middleware.AuthMiddleware(h.jwtSecret)
 
+	// POST /orders  — создать объявление
+	// GET  /orders  — получить свои объявления
 	ordersHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
@@ -54,6 +56,8 @@ func (h *Handler) InitRoutes() *http.ServeMux {
 		}
 	})
 	mux.Handle("/orders", authMW(ordersHandler))
+
+	mux.Handle("/orders/", authMW(http.HandlerFunc(h.orderHandler.HandleOrderItem)))
 
 	// Prometheus metrics endpoint
 	mux.Handle("/metrics", promhttp.Handler())
