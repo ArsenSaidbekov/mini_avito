@@ -18,7 +18,20 @@ type UserRegisteredEvent struct {
     Email       string    `json:"email"`
     FirstName   string    `json:"first_name"`
     LastName    string    `json:"last_name"`
-    Login       string    `json:"login"`
+    RegisteredAt time.Time `json:"registered_at"`
+}
+
+type OrderCreatedEvent struct {
+    EventID     string    `json:"event_id"`
+    EventType   string    `json:"event_type"`
+    Timestamp   time.Time `json:"timestamp"`
+    UserID      int64     `json:"user_id"`
+    Email       string    `json:"email"`
+    FirstName   string    `json:"first_name"`
+    LastName    string    `json:"last_name"`
+    OrderID     int64     `json:"order_id"`
+    Title       string    `json:"title"`
+    Description string    `json:"description"`
 }
 
 type Consumer struct {
@@ -31,8 +44,8 @@ func NewConsumer(brokers []string, topic, groupID string, notificationService se
         Brokers:        brokers,
         Topic:          topic,
         GroupID:        groupID,
-        MinBytes:       10e3, // 10KB
-        MaxBytes:       10e6, // 10MB
+        MinBytes:       10e3,
+        MaxBytes:       10e6,
         MaxWait:        1 * time.Second,
         CommitInterval: 1 * time.Second,
         StartOffset:    kafka.LastOffset,
@@ -68,22 +81,21 @@ func (c *Consumer) Start(ctx context.Context) error {
                 }
             }
             
-            // Обрабатываем в зависимости от типа
             switch eventType {
             case "user.registered":
                 if err := c.handleUserRegistered(msg.Value); err != nil {
                     log.Printf("Failed to handle user.registered: %v", err)
-                    // Не коммитим сообщение при ошибке
                     continue
                 }
             case "order.created":
-                // Можно добавить позже
-                log.Printf("Order created event received (not implemented yet)")
+                if err := c.handleOrderCreated(msg.Value); err != nil {
+                    log.Printf("Failed to handle order.created: %v", err)
+                    continue
+                }
             default:
                 log.Printf("Unknown event type: %s", eventType)
             }
             
-            // Коммитим сообщение после успешной обработки
             if err := c.reader.CommitMessages(ctx, msg); err != nil {
                 log.Printf("Failed to commit message: %v", err)
             }
@@ -113,5 +125,28 @@ func (c *Consumer) handleUserRegistered(data []byte) error {
     }
     
     log.Printf("Welcome email sent successfully to %s", event.Email)
+    return nil
+}
+
+func (c *Consumer) handleOrderCreated(data []byte) error {
+    var event OrderCreatedEvent
+    if err := json.Unmarshal(data, &event); err != nil {
+        return err
+    }
+
+    err := c.notificationService.SendOrderCreationEmail(
+        context.Background(),
+        event.Email,
+        event.FirstName,
+        event.LastName,
+        event.Title,
+    )
+
+    if err != nil {
+        log.Printf("Failed to send order creation email to %s: %v", event.UserID, err)
+        return err
+    }
+    
+    log.Printf("Order creation email sent successfully to %s", event.UserID)
     return nil
 }

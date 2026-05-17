@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"mini_avito/internal/kafka"
-	// "mini_avito/internal/models"
 	"mini_avito/internal/repository"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -97,7 +96,6 @@ func (s *authService) Register(ctx context.Context, email, firstName, lastName, 
 		return 0, err
 	}
 
-	// Публикуем событие в Kafka асинхронно
 	if s.kafkaProd != nil {
 		go func() {
 			eventCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

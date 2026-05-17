@@ -17,6 +17,7 @@ var (
 
 type NotificationServiceInterface interface {
     SendRegistrationEmail(ctx context.Context, email, firstName, lastName string) error
+    SendOrderCreationEmail(ctx context.Context, email, firstName, lastName, title string) error
 }
 
 type notificationService struct {
@@ -50,9 +51,31 @@ func (s *notificationService) SendRegistrationEmail(ctx context.Context, email, 
 
     subject := fmt.Sprintf("Добро пожаловать, %s!", firstName)
     body := fmt.Sprintf(
-        "Здравствуйте, %s %s!\n\nСпасибо за регистрацию. Ваш аккаунт готов к использованию.\n\nС уважением, команда сервиса уведомлений.",
+        "Здравствуйте, %s %s!\n\nСпасибо за регистрацию. Ваш аккаунт готов к использованию.",
         firstName,
         lastName,
+    )
+
+    return s.sender.SendEmail(email, subject, body)
+}
+
+func (s *notificationService) SendOrderCreationEmail(ctx context.Context, email, firstName, lastName, title string) error {
+    if !validateEmail(email) {
+        return ErrInvalidEmail
+    }
+    if !validateName(firstName) {
+        return ErrInvalidFirstName
+    }
+    if !validateName(lastName) {
+        return ErrInvalidLastName
+    }
+
+    subject := fmt.Sprintf("Объявление создано!")
+    body := fmt.Sprintf(
+        "Здравствуйте, %s %s!\n\nВаше новое объявление \"%s\" успешно создано!",
+        firstName,
+        lastName,
+        title,
     )
 
     return s.sender.SendEmail(email, subject, body)

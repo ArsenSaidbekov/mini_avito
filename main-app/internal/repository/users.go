@@ -57,24 +57,39 @@ func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (
     return u, nil
 }
 
+func (r *PostgresRepository) GetUserByID(ctx context.Context, userID int) (User, error) {
+	query := `SELECT id, email, first_name, last_name, password_hash FROM users WHERE id = $1`
+
+	var u User
+	err := r.db.QueryRowContext(ctx, query, userID).Scan(&u.ID, &u.Email, &u.FirstName, &u.LastName, &u.PasswordHash)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return User{}, ErrUserNotFound
+		}
+		return User{}, fmt.Errorf("failed to query user: %w", err)
+	}
+
+	return u, nil
+}
+
 func isUniqueViolation(err error) bool {
-    if err == nil {
-        return false
-    }
-    // Сообщение от lib/pq содержит код 23505 при нарушении уникальности.
-    msg := err.Error()
-    return contains(msg, "23505") || contains(msg, "duplicate key value")
+	if err == nil {
+		return false
+	}
+	// Сообщение от lib/pq содержит код 23505 при нарушении уникальности.
+	msg := err.Error()
+	return contains(msg, "23505") || contains(msg, "duplicate key value")
 }
 
 func contains(s, sub string) bool {
-    return len(s) >= len(sub) && (indexOf(s, sub) >= 0)
+	return len(s) >= len(sub) && (indexOf(s, sub) >= 0)
 }
 
 func indexOf(s, sub string) int {
-    for i := 0; i+len(sub) <= len(s); i++ {
-        if s[i:i+len(sub)] == sub {
-            return i
-        }
-    }
-    return -1
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
 }

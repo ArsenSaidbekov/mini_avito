@@ -63,10 +63,9 @@ func main() {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Fatalf("❌ Database ping failed: %v", err)
+		log.Fatalf("Database ping failed: %v", err)
 	}
 
-	// Инициализируем Kafka producer
 	kafkaBrokers := strings.Split(getEnv("KAFKA_BROKERS", "localhost:9092"), ",")
 	kafkaTopic := getEnv("KAFKA_TOPIC", "user-events")
 
@@ -85,7 +84,7 @@ func main() {
 	testService := service.NewTestService(testRepo)
 	databaseService := service.NewDataBaseService(postgresRepo)
 	authService := service.NewAuthService(postgresRepo, jwtSecret, jwtTTL, kafkaProducer)
-	orderService := service.NewOrderService(postgresRepo)
+	orderService := service.NewOrderService(postgresRepo, postgresRepo, kafkaProducer)
 
 	// Инициализируем хендлеры
 	testHandler := handler.NewTestHandler(testService)

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"mini_avito/internal/repository"
+	"mini_avito/internal/kafka"
 )
 
 // Бизнес-ошибки слоя сервиса заказов.
@@ -35,6 +37,11 @@ type OrderRepositoryInterface interface {
 	GetFeedExcludingUser(ctx context.Context, excludeUserID, limit, offset int) ([]repository.OrderWithAuthor, error)
 }
 
+// UserRepositoryInterface — интерфейс для получения данных пользователя.
+type UserRepositoryInterface interface {
+	GetUserByID(ctx context.Context, userID int) (repository.User, error)
+}
+
 // OrderServiceInterface — что сервис предоставляет наружу.
 type OrderServiceInterface interface {
 	CreateOrder(ctx context.Context, userID int, title, description string) (int, error)
@@ -45,11 +52,17 @@ type OrderServiceInterface interface {
 }
 
 type orderService struct {
-	repo OrderRepositoryInterface
+	repo      OrderRepositoryInterface
+	userRepo  UserRepositoryInterface
+	kafkaProd *kafka.Producer
 }
 
-func NewOrderService(repo OrderRepositoryInterface) OrderServiceInterface {
-	return &orderService{repo: repo}
+func NewOrderService(repo OrderRepositoryInterface, userRepo UserRepositoryInterface, kafkaProd *kafka.Producer) OrderServiceInterface {
+	return &orderService{
+		repo:      repo,
+		userRepo:  userRepo,
+		kafkaProd: kafkaProd,
+	}
 }
 
 // CreateOrder валидирует входные данные и создаёт новое объявление.
@@ -70,6 +83,33 @@ func (s *orderService) CreateOrder(ctx context.Context, userID int, title, descr
 			return 0, ErrOrderUserDoesNotExist
 		}
 		return 0, fmt.Errorf("failed to create order: %w", err)
+	}
+
+	if s.kafkaProd != nil {
+		go func() {
+			eventCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			user, err := s.userRepo.GetUserByID(eventCtx, userID)
+			if err != nil {
+				fmt.Printf("warning: failed to get user data for order creation event: %v\n", err)
+				return
+			}
+
+			event := &kafka.OrderCreatedEvent{
+				UserID:      int64(userID),
+				OrderID:     int64(id),
+				Title:       title,
+				Description: description,
+				Email:       user.Email,
+				FirstName:   user.FirstName,
+				LastName:    user.LastName,
+			}
+
+			if err := s.kafkaProd.PublishOrderCreated(eventCtx, event); err != nil {
+				fmt.Printf("warning: failed to publish order creation event to Kafka: %v\n", err)
+			}
+		}()
 	}
 
 	return id, nil
